@@ -31,30 +31,42 @@ function canRunTypeScript(): boolean {
  *
  * - `.ts` file exists and Node can strip types → use it.
  * - otherwise, if the matching `.js` / `.mjs` / `.cjs` exists → use that.
- * - otherwise the URL is returned unchanged, so `Worker` reports the real error.
+ * - otherwise, if the `.ts` file exists (but Node can't run it) → use it, so `Worker` reports why.
+ * - otherwise → throw. Non-`file:` URLs are returned unchanged.
  *
  * @param url A `file:` URL (usually `new URL('./worker.ts', import.meta.url)`) or a path.
+ * @throws An `Error` with `code: 'ERR_MODULE_NOT_FOUND'` when no candidate file exists.
  */
 export function resolveWorkerUrl(url: URL | string): URL {
   const input =
     url instanceof URL ? url : /^[a-z][a-z\d+.-]*:/i.test(url) ? new URL(url) : pathToFileURL(resolve(url));
   if (input.protocol !== 'file:') return input;
 
+  const path = fileURLToPath(input);
+  const exists = existsSync(path);
   const jsPath = compiledPath(input.pathname);
-  if (!jsPath) return input;
-
-  const tsExists = existsSync(fileURLToPath(input));
-  if (tsExists && canRunTypeScript()) return input;
+  if (!jsPath) {
+    if (exists) return input;
+    throw workerNotFound(path);
+  }
+  if (exists && canRunTypeScript()) return input;
 
   const js = new URL(input.href);
   js.pathname = jsPath;
   if (existsSync(fileURLToPath(js))) return js;
-  return input;
+  if (exists) return input;
+  throw workerNotFound(path, fileURLToPath(js));
+}
+
+function workerNotFound(path: string, ...alsoTried: string[]): Error {
+  const tried = alsoTried.length ? ` (also tried ${alsoTried.join(', ')})` : '';
+  return Object.assign(new Error(`Worker file not found: ${path}${tried}`), { code: 'ERR_MODULE_NOT_FOUND' });
 }
 
 /**
  * `new Worker(...)` with {@link resolveWorkerUrl} applied, so the same
  * `new URL('./worker.ts', import.meta.url)` works from sources and from `tsc` output.
+ * Throws right away if the worker file doesn't exist.
  *
  * @example
  * const math = wrap<MathApi>(createWorker(new URL('./math.worker.ts', import.meta.url)));

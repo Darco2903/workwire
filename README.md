@@ -67,7 +67,9 @@ const math = wrap<MathApi>(createWorker(new URL('./math.worker.ts', import.meta.
 `createWorker` runs `math.worker.ts` directly when Node can strip types, and falls back to `math.worker.js`
 when it can't find the `.ts` file, which is what happens after `tsc`: it never rewrites the string inside
 `new URL('./x.ts', import.meta.url)`, not even with `rewriteRelativeImportExtensions`. The same source works with
-`node main.ts` and with `tsc && node dist/main.js`. (`.mts`/`.cts` map to `.mjs`/`.cjs`.)
+`node main.ts` and with `tsc && node dist/main.js`. (`.mts`/`.cts` map to `.mjs`/`.cjs`.) If neither file exists,
+`createWorker` throws right away (`code: 'ERR_MODULE_NOT_FOUND'`, with the paths it tried) instead of the first
+call failing later. To catch this before running anything, see [Checking worker paths](#checking-worker-paths).
 
 The package's `exports` pick the right build automatically (`node` condition vs. `default`). You can also import
 `@darco2903/workwire/node` or `@darco2903/workwire/browser` explicitly.

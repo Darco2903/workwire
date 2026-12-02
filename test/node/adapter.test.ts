@@ -105,6 +105,14 @@ describe('resolveWorkerUrl', () => {
   const dir = mkdtempSync(join(tmpdir(), 'workwire-'));
   const url = (name: string) => pathToFileURL(join(dir, name));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const thrown = (fn: () => unknown): unknown => {
+    try {
+      fn();
+    } catch (error) {
+      return error;
+    }
+    throw new Error('did not throw');
+  };
 
   it('keeps an existing .ts file', () => {
     writeFileSync(join(dir, 'a.ts'), '');
@@ -121,9 +129,23 @@ describe('resolveWorkerUrl', () => {
     expect(resolveWorkerUrl(url('d.cts')).href).toBe(url('d.cjs').href);
   });
 
-  it('returns the original URL when nothing matches', () => {
-    expect(resolveWorkerUrl(url('missing.ts')).href).toBe(url('missing.ts').href);
-    expect(resolveWorkerUrl(url('plain.js')).href).toBe(url('plain.js').href);
+  it('throws when neither the file nor its compiled twin exists', () => {
+    expect(thrown(() => resolveWorkerUrl(url('missing.ts')))).toMatchObject({
+      code: 'ERR_MODULE_NOT_FOUND',
+      message: `Worker file not found: ${join(dir, 'missing.ts')} (also tried ${join(dir, 'missing.js')})`,
+    });
+    expect(thrown(() => resolveWorkerUrl(url('plain.js')))).toMatchObject({
+      code: 'ERR_MODULE_NOT_FOUND',
+      message: `Worker file not found: ${join(dir, 'plain.js')}`,
+    });
+  });
+
+  it('createWorker() throws on a missing file instead of starting a worker', () => {
+    expect(thrown(() => createWorker(url('missing.ts')))).toMatchObject({ code: 'ERR_MODULE_NOT_FOUND' });
+  });
+
+  it('leaves non-file URLs alone', () => {
+    expect(resolveWorkerUrl('data:text/javascript,').href).toBe('data:text/javascript,');
   });
 
   it('accepts paths and URL strings', () => {
