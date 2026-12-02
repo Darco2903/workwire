@@ -82,6 +82,31 @@ tsconfig with `"lib": ["es2022", "webworker"]`, or declare just what you use:
 declare const self: { name: string };
 ```
 
+## Checking worker paths
+
+TypeScript doesn't check the path in `new URL('./math.worker.ts', import.meta.url)`: to `tsc`, it's just a string.
+A bundler's production build does (a missing worker fails `vite build`), but its dev server and `tsc` + Node don't.
+`workwire check` catches a wrong path before anything runs:
+
+```sh
+workwire check src
+```
+
+```
+src/main.ts:6:31  worker file not found: ./math.wroker.ts (also tried ./math.wroker.js)
+workwire check: 1 of 4 worker paths not found
+```
+
+Add it to your type-check script, e.g. `"check": "tsc --noEmit && workwire check src"`. It exits with `1` when a
+worker file is missing.
+
+- It checks literal relative paths in `new Worker(new URL(...))`, `new SharedWorker(...)`, `createWorker(...)` and
+  `resolveWorkerUrl(...)`. Paths built at runtime (a variable, `` `./${name}.ts` ``) and root-relative paths
+  (`/assets/x.js`) aren't checked.
+- A `.ts` path is also satisfied by its compiled `.js` file, and the other way around, like `createWorker` does.
+- With no arguments it scans the current directory. `node_modules`, dot-directories, comments and code inside
+  strings are skipped.
+
 ## API
 
 ### `expose<T>(api, target?)` → `() => void`
@@ -161,7 +186,7 @@ another worker is idle. Workers are created lazily (only when none has room), up
 
 ```sh
 pnpm install
-pnpm check       # node + browser tsconfigs
+pnpm check       # node + browser tsconfigs, worker paths
 pnpm test        # unit, real worker_threads, real Chromium (Playwright), Vite example
 pnpm build
 ```

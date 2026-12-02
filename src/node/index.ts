@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parentPort, Worker, type WorkerOptions } from 'node:worker_threads';
 import { exposeOn, type Contract, type MessageTarget } from '../core/index.ts';
+import { compiledPath } from './worker-path.ts';
 
 export * from '../core/index.ts';
 
@@ -19,8 +20,6 @@ export function expose<T extends Contract<T>>(api: T, target?: MessageTarget): (
   }
   return exposeOn(api, resolved);
 }
-
-const JS_EXTENSIONS: Record<string, string> = { '.ts': '.js', '.mts': '.mjs', '.cts': '.cjs', '.tsx': '.js' };
 
 function canRunTypeScript(): boolean {
   return Boolean((process.features as { typescript?: string | false }).typescript);
@@ -41,14 +40,14 @@ export function resolveWorkerUrl(url: URL | string): URL {
     url instanceof URL ? url : /^[a-z][a-z\d+.-]*:/i.test(url) ? new URL(url) : pathToFileURL(resolve(url));
   if (input.protocol !== 'file:') return input;
 
-  const match = /\.(?:m|c)?tsx?$/.exec(input.pathname);
-  if (!match) return input;
+  const jsPath = compiledPath(input.pathname);
+  if (!jsPath) return input;
 
   const tsExists = existsSync(fileURLToPath(input));
   if (tsExists && canRunTypeScript()) return input;
 
   const js = new URL(input.href);
-  js.pathname = input.pathname.slice(0, match.index) + JS_EXTENSIONS[match[0]]!;
+  js.pathname = jsPath;
   if (existsSync(fileURLToPath(js))) return js;
   return input;
 }

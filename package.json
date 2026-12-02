@@ -50,9 +50,12 @@
     },
     "./package.json": "./package.json"
   },
+  "bin": {
+    "workwire": "./dist/cli/index.js"
+  },
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
-    "check": "tsc --noEmit && tsc --noEmit -p tsconfig.browser.json",
+    "check": "tsc --noEmit && tsc --noEmit -p tsconfig.browser.json && node src/cli/index.ts check examples test",
     "test": "vitest run",
     "test:watch": "vitest",
     "prepack": "pnpm build"
