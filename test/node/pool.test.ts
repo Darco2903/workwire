@@ -48,6 +48,24 @@ describe('createPool', () => {
     expect(created()).toBe(2);
   });
 
+  it('rejects instead of hanging when replacing a dead worker fails', async () => {
+    let created = 0;
+    const remote = createPool<TestApi>(
+      () => {
+        if (++created > 1) throw new Error('cannot create worker');
+        return createWorker(workerUrl);
+      },
+      { size: 1 },
+    );
+    pools.push(remote);
+    const crashed = remote.crash(1);
+    const queued = remote.add(1, 2); // waits for the only worker, which dies
+    expect(await settlesWithin(crashed, 1_000)).toBe(true);
+    expect(await settlesWithin(queued, 1_000)).toBe(true);
+    await expect(crashed).rejects.toBeInstanceOf(WorkerClosedError);
+    await expect(queued).rejects.toThrow('cannot create worker');
+  });
+
   it('streams through the pool', async () => {
     const { remote } = pool(2);
     const values: number[] = [];

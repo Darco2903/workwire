@@ -172,7 +172,7 @@ another worker is idle. Workers are created lazily (only when none has room), up
 - A stream occupies its worker until it ends, throws, is closed (`break`) or aborted.
 - Aborting a queued call removes it from the queue: it never reaches a worker.
 - A dead worker is replaced. Its in-flight calls reject with `WorkerClosedError` (calls are never retried); queued
-  calls run on the replacement.
+  calls run on the replacement. If the factory throws, the call waiting for that worker rejects with its error.
 - `pool[release]()` rejects queued calls and terminates every worker.
 
 ## Limits

@@ -82,7 +82,16 @@ export function createPool<T>(factory: () => MessageTarget, options: PoolOptions
   /** Start queued tasks while workers have room. */
   function pump(): void {
     while (!released && queue.length) {
-      const slot = acquire();
+      let slot: Slot | undefined;
+      try {
+        slot = acquire();
+      } catch (error) {
+        // The factory threw: the call that needed the new worker fails, as a direct call would.
+        const task = queue.shift()!;
+        task.unwatch();
+        task.reject(error);
+        continue;
+      }
       if (!slot) return;
       const task = queue.shift()!;
       task.unwatch();
