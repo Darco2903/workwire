@@ -1,74 +1,76 @@
 {
-  "name": "@darco2903/workwire",
-  "version": "1.2.0",
-  "description": "Typed RPC for Web Workers and Node worker_threads, with build-friendly worker URLs.",
-  "keywords": [
-    "worker",
-    "web-worker",
-    "worker_threads",
-    "rpc",
-    "typescript"
-  ],
-  "author": "Darco2903",
-  "license": "MIT",
-  "homepage": "https://github.com/Darco2903/workwire#readme",
-  "bugs": {
-    "url": "https://github.com/Darco2903/workwire/issues"
-  },
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/Darco2903/workwire.git"
-  },
-  "type": "module",
-  "sideEffects": false,
-  "engines": {
-    "node": ">=22.18"
-  },
-  "packageManager": "pnpm@12.25.1",
-  "files": [
-    "dist",
-    "src"
-  ],
-  "exports": {
-    ".": {
-      "node": {
-        "types": "./dist/node/index.d.ts",
-        "default": "./dist/node/index.js"
-      },
-      "default": {
-        "types": "./dist/browser/index.d.ts",
-        "default": "./dist/browser/index.js"
-      }
+    "name": "@darco2903/workwire",
+    "version": "1.2.0",
+    "description": "Typed RPC for Web Workers and Node worker_threads, with build-friendly worker URLs.",
+    "keywords": [
+        "worker",
+        "web-worker",
+        "worker_threads",
+        "rpc",
+        "typescript"
+    ],
+    "author": "Darco2903",
+    "license": "MIT",
+    "homepage": "https://github.com/Darco2903/workwire#readme",
+    "bugs": {
+        "url": "https://github.com/Darco2903/workwire/issues"
     },
-    "./node": {
-      "types": "./dist/node/index.d.ts",
-      "default": "./dist/node/index.js"
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/Darco2903/workwire.git"
     },
-    "./browser": {
-      "types": "./dist/browser/index.d.ts",
-      "default": "./dist/browser/index.js"
+    "type": "module",
+    "sideEffects": false,
+    "engines": {
+        "node": ">=22.18"
     },
-    "./package.json": "./package.json"
-  },
-  "bin": {
-    "workwire": "./dist/cli/index.js"
-  },
-  "scripts": {
-    "build": "rm -rf dist && tsc -p tsconfig.build.json",
-    "check": "tsc --noEmit && tsc --noEmit -p tsconfig.browser.json && node src/cli/index.ts check examples test",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "prepack": "pnpm build"
-  },
-  "devDependencies": {
-    "@types/node": "^24.19.4",
-    "@vitest/browser-playwright": "^5.1.1",
-    "playwright": "^1.65.1",
-    "typescript": "^7.0.2",
-    "vite": "^8.3.8",
-    "vitest": "^5.1.1"
-  },
-  "publishConfig": {
-    "access": "public"
-  }
+    "packageManager": "pnpm@12.25.1",
+    "files": [
+        "dist",
+        "src"
+    ],
+    "publishConfig": {
+        "access": "public"
+    },
+    "exports": {
+        ".": {
+            "node": {
+                "types": "./dist/node/index.d.ts",
+                "default": "./dist/node/index.js"
+            },
+            "default": {
+                "types": "./dist/browser/index.d.ts",
+                "default": "./dist/browser/index.js"
+            }
+        },
+        "./node": {
+            "types": "./dist/node/index.d.ts",
+            "default": "./dist/node/index.js"
+        },
+        "./browser": {
+            "types": "./dist/browser/index.d.ts",
+            "default": "./dist/browser/index.js"
+        },
+        "./package.json": "./package.json"
+    },
+    "bin": {
+        "workwire": "./dist/cli/index.js"
+    },
+    "scripts": {
+        "build": "pnpm clean && tsc -p tsconfig.build.json",
+        "clean": "rimraf dist darco2903-workwire-*.tgz",
+        "check": "tsc --noEmit && tsc --noEmit -p tsconfig.browser.json && node src/cli/index.ts check examples test",
+        "test": "vitest run",
+        "test:watch": "vitest",
+        "prepack": "pnpm build"
+    },
+    "devDependencies": {
+        "@types/node": "^24.19.4",
+        "@vitest/browser-playwright": "^5.1.1",
+        "playwright": "^1.65.1",
+        "rimraf": "^6.1.4",
+        "typescript": "^7.0.2",
+        "vite": "^8.3.8",
+        "vitest": "^5.1.1"
+    }
 }
