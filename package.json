@@ -24,7 +24,7 @@
   "engines": {
     "node": ">=22.18"
   },
-  "packageManager": "pnpm@12.21.0",
+  "packageManager": "pnpm@12.25.1",
   "files": [
     "dist",
     "src"
@@ -58,7 +58,7 @@
     "prepack": "pnpm build"
   },
   "devDependencies": {
-    "@types/node": "^24.19.2",
+    "@types/node": "^24.19.4",
     "@vitest/browser-playwright": "^5.1.1",
     "playwright": "^1.65.1",
     "typescript": "^7.0.2",
