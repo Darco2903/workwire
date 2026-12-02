@@ -169,7 +169,74 @@ describe('workwire check', () => {
     expect(code).toBe(1);
   });
 
-  it('only checks literal relative paths, without their query or hash', () => {
+  it('resolves aliases with the nearest tsconfig.json "paths", following its references', () => {
+    const dir = project({
+      'tsconfig.json': [
+        '{',
+        '  // solution-style, as create-vue generates it',
+        '  "files": [],',
+        '  "references": [{ "path": "./tsconfig.node.json" }, { "path": "./tsconfig.app.json" },],',
+        '}',
+      ].join('\n'),
+      'tsconfig.node.json': JSON.stringify({ compilerOptions: { paths: { '@build/*': ['./build/*'] } } }),
+      'tsconfig.app.json': JSON.stringify({
+        compilerOptions: {
+          paths: { '@/*': ['./src/*'], '@mod/*': ['./generated/mod/*', './src/mod/*'], '*': ['./types/*'] },
+        },
+      }),
+      'src/App.vue': [
+        '<script setup lang="ts">',
+        'const workerFactory = () => new Worker(new URL("@mod/test.worker.ts", import.meta.url), { type: "module" });',
+        "const other = new Worker(new URL('@/missing.worker.ts', import.meta.url));",
+        '</script>',
+      ].join('\n'),
+      'src/main.ts': [
+        "new Worker(new URL('#mod/test.worker.ts', import.meta.url));",
+        "new Worker(new URL('some-package/x.worker.js', import.meta.url));",
+        "new Worker(new URL('@mod/compiled.worker.ts', import.meta.url));",
+      ].join('\n'),
+      'src/mod/test.worker.ts': '',
+      'generated/mod/compiled.worker.js': '',
+    });
+    const { code, stdout, stderr } = run(dir, 'check', 'src');
+    expect(stderr.split('\n')).toEqual([
+      'src/App.vue:3:34  worker file not found: @/missing.worker.ts (tried src/missing.worker.ts, src/missing.worker.js)',
+      `src/main.ts:1:20  worker URL has no file path: #mod/test.worker.ts (# starts the URL's hash, package.json "imports" don't apply to URLs)`,
+      'src/main.ts:2:20  not checked: some-package/x.worker.js (no tsconfig "paths" alias matches it)',
+      'workwire check: 2 of 4 worker paths not found, 1 not checked',
+      '',
+    ]);
+    expect(stdout).toBe('');
+    expect(code).toBe(1);
+  });
+
+  it('follows tsconfig extends, relative or from a package, and baseUrl', () => {
+    const dir = project({
+      // SvelteKit-style: the aliases are in a generated config, relative to it (which extends back: a cycle).
+      'tsconfig.json': '{ "extends": "./.svelte-kit/tsconfig.json" }',
+      '.svelte-kit/tsconfig.json': JSON.stringify({
+        extends: '../tsconfig.json',
+        compilerOptions: { paths: { $lib: ['../src/lib'], '$lib/*': ['../src/lib/*'] } },
+      }),
+      'src/lib/count.worker.ts': '',
+      'src/routes/+page.svelte': [
+        '<script lang="ts">',
+        "  const worker = new Worker(new URL('$lib/count.worker.ts', import.meta.url), { type: 'module' });",
+        '</script>',
+      ].join('\n'),
+      // A shared base from a package sets `paths`; the extending config sets the `baseUrl` they're relative to.
+      'node_modules/@acme/tsconfig/base.json': JSON.stringify({ compilerOptions: { paths: { '~/*': ['./*'] } } }),
+      'packages/app/tsconfig.json': JSON.stringify({ extends: '@acme/tsconfig/base', compilerOptions: { baseUrl: './src' } }),
+      'packages/app/src/main.ts': "new Worker(new URL('~/workers/a.worker.ts', import.meta.url));",
+      'packages/app/src/workers/a.worker.ts': '',
+    });
+    const { code, stdout, stderr } = run(dir, 'check');
+    expect(stderr).toBe('');
+    expect(stdout).toBe('workwire check: 2 worker paths found\n');
+    expect(code).toBe(0);
+  });
+
+  it('skips runtime paths, root-relative paths and other schemes, and ignores query and hash', () => {
     const dir = project({
       'main.ts': [
         "const url = new URL('./in-variable.ts', import.meta.url);",

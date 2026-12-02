@@ -102,9 +102,14 @@ workwire check: 1 of 4 worker paths not found
 Add it to your type-check script, e.g. `"check": "tsc --noEmit && workwire check src"`. It exits with `1` when a
 worker file is missing.
 
-- It checks literal relative paths in `new Worker(new URL(...))`, `new SharedWorker(...)`, `createWorker(...)` and
-  `resolveWorkerUrl(...)`. Paths built at runtime (a variable, `` `./${name}.ts` ``) and root-relative paths
-  (`/assets/x.js`) aren't checked.
+- It checks literal paths in `new Worker(new URL(...))`, `new SharedWorker(...)`, `createWorker(...)` and
+  `resolveWorkerUrl(...)`. Paths built at runtime (a variable, `` `./${name}.ts` ``), root-relative paths
+  (`/assets/x.js`) and URLs with a scheme (`data:`, `https:`) aren't checked.
+- Aliases (`@/x.worker.ts`, `$lib/x.worker.ts`) are resolved with the `paths` of the nearest `tsconfig.json`,
+  following `extends` and `references`, so keep them in sync with your bundler's aliases. Paths that no alias
+  matches are listed as "not checked" and don't fail the check. A catch-all `"*"` pattern is ignored.
+- A URL with no file path is an error: in `new URL('#workers/x.ts', import.meta.url)`, the `#` starts the hash, so
+  it points to the calling module. package.json `imports` don't apply to URLs, and bundlers don't resolve them there.
 - A `.ts` path is also satisfied by its compiled `.js` file, and the other way around, like `createWorker` does.
 - It scans `.js`/`.ts` files (`.mjs`, `.tsx`, ...) and the `<script>` blocks of `.vue` and `.svelte` files.
 - With no arguments it scans the current directory. `node_modules`, dot-directories, comments and code inside

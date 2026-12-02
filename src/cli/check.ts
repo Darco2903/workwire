@@ -2,8 +2,10 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { compiledPath, sourcePaths } from '../node/worker-path.ts';
+import { createAliasResolver, isFile, type AliasResolver } from './aliases.ts';
+import { blank, scriptBlocks } from './source.ts';
 
-export interface MissingWorker {
+export interface WorkerUrl {
   /** Absolute path of the file containing the URL. */
   file: string;
   /** 1-based position of the path's opening quote. */
@@ -11,20 +13,34 @@ export interface MissingWorker {
   column: number;
   /** The path as written, without query or hash. */
   path: string;
-  /** Its tsc twins (`.ts` ↔ `.js`), also not found. */
-  alsoTried: string[];
 }
 
+/**
+ * - `missing`: a relative path with no file there, nor at its tsc twins (`alsoTried`, as written).
+ * - `missing-alias`: a tsconfig alias; none of the files it maps to exists (`tried`: absolute, with their twins).
+ * - `no-path`: `#…` or `?…`, kept in `path`. It has no file path, so it points to the calling module itself.
+ * - `unchecked`: not relative, and no tsconfig alias matches it. Not an error.
+ */
+export type Finding = WorkerUrl &
+  (
+    | { kind: 'missing'; alsoTried: string[] }
+    | { kind: 'missing-alias'; tried: string[] }
+    | { kind: 'no-path' }
+    | { kind: 'unchecked' }
+  );
+
 export interface CheckResult {
-  /** Number of worker paths checked. */
+  /** Number of worker paths checked (all but `unchecked` ones). */
   checked: number;
-  missing: MissingWorker[];
+  /** In file order. */
+  findings: Finding[];
 }
 
 const SOURCE_FILE = /\.(?:[mc]?[jt]sx?|vue|svelte)$/;
 const DECLARATION_FILE = /\.d\.[mc]?ts$/;
 /** Files whose code is in <script> blocks, the rest being markup. */
 const COMPONENT_FILE = /\.(?:vue|svelte)$/;
+const URL_SCHEME = /^[a-z][a-z\d+.-]*:/i;
 
 /**
  * A literal worker URL in one of the forms bundlers detect. Group 1 is the
@@ -34,12 +50,14 @@ const WORKER_URL =
   /\b(?:new\s+(?:Shared)?Worker|createWorker|resolveWorkerUrl)\s*\(\s*new\s+URL\s*\(\s*(['"`])([^'"`\n]*)\1\s*,\s*import\.meta\.url\s*\)/dg;
 
 /**
- * Check that every literal relative worker URL in `paths` (files or
- * directories) points to a file that exists, or to its tsc twin.
+ * Check that every literal worker URL in `paths` (files or directories) points
+ * to a file that exists, or to its tsc twin. Relative paths are resolved from
+ * their file, others through tsconfig `paths`.
  */
 export function checkWorkerPaths(paths: readonly string[]): CheckResult {
-  const result: CheckResult = { checked: 0, missing: [] };
-  for (const file of paths.flatMap((path) => sourceFiles(resolve(path)))) checkFile(file, result);
+  const result: CheckResult = { checked: 0, findings: [] };
+  const aliases = createAliasResolver();
+  for (const file of paths.flatMap((path) => sourceFiles(resolve(path)))) checkFile(file, result, aliases);
   return result;
 }
 
@@ -57,7 +75,7 @@ function sourceFiles(path: string): string[] {
     });
 }
 
-function checkFile(file: string, result: CheckResult): void {
+function checkFile(file: string, result: CheckResult, aliases: AliasResolver): void {
   const source = readFileSync(file, 'utf8');
   const { code, skeleton } = blank(COMPONENT_FILE.test(file) ? scriptBlocks(source) : source);
   const base = pathToFileURL(file);
@@ -67,94 +85,38 @@ function checkFile(file: string, result: CheckResult): void {
     const written = match[2]!;
     const path = written.replace(/[?#].*/, '');
     // Paths built at runtime, root-relative paths (bundler-specific) and other schemes can't be checked.
-    if (written.includes('${') || !/^\.\.?\//.test(path)) continue;
+    if (written.includes('${') || path.startsWith('/') || URL_SCHEME.test(path)) continue;
 
-    result.checked++;
-    const twins = [compiledPath(path), ...sourcePaths(path)].filter((twin) => twin !== undefined);
-    if ([path, ...twins].some((candidate) => isFile(fileURLToPath(new URL(candidate, base))))) continue;
-
-    const { line, column } = position(code, match.indices![1]![0]);
-    result.missing.push({ file, line, column, path, alsoTried: twins });
+    const url = { file, ...position(code, match.indices![1]![0]), path };
+    if (path === '') {
+      result.checked++;
+      result.findings.push({ ...url, path: written, kind: 'no-path' });
+    } else if (/^\.\.?\//.test(path)) {
+      result.checked++;
+      const alsoTried = twins(path);
+      if (![path, ...alsoTried].some((candidate) => isFile(fileURLToPath(new URL(candidate, base))))) {
+        result.findings.push({ ...url, kind: 'missing', alsoTried });
+      }
+    } else {
+      const files = aliases(path, file);
+      if (files === undefined) {
+        result.findings.push({ ...url, kind: 'unchecked' });
+        continue;
+      }
+      result.checked++;
+      const tried = files.flatMap((aliased) => [aliased, ...twins(aliased)]);
+      if (!tried.some((candidate) => isFile(candidate))) result.findings.push({ ...url, kind: 'missing-alias', tried });
+    }
   }
 }
 
-function isFile(path: string): boolean {
-  return statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
+/** `./x.ts` → `['./x.js']`, `./x.js` → `['./x.ts', './x.tsx']`: the other side of tsc. */
+function twins(path: string): string[] {
+  return [compiledPath(path), ...sourcePaths(path)].filter((twin) => twin !== undefined);
 }
 
 function position(text: string, index: number): { line: number; column: number } {
   const before = text.slice(0, index);
   const lineStart = before.lastIndexOf('\n') + 1;
   return { line: before.split('\n').length, column: index - lineStart + 1 };
-}
-
-const spaces = (text: string) => text.replace(/[^\n]/g, ' ');
-
-/**
- * A .vue / .svelte file with everything outside its <script> blocks replaced by
- * spaces, so markup (`src/*.ts`, `don't`) isn't read as JS. Blocks inside
- * <!-- --> stay blank. Line breaks are kept, so positions match `source`.
- */
-function scriptBlocks(source: string): string {
-  const parts: string[] = [];
-  // Attribute values may contain `>`: <script setup lang="ts" generic="T extends Foo<Bar>">
-  const open = /<!--|<script\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
-  let done = 0; // source[0, done) is in `parts`
-  for (let match = open.exec(source); match; match = open.exec(source)) {
-    const comment = match[0] === '<!--';
-    const start = match.index + match[0].length;
-    const close = comment ? /-->/g : /<\/script/gi;
-    close.lastIndex = start;
-    const end = close.exec(source)?.index ?? source.length;
-    parts.push(spaces(source.slice(done, comment ? end : start)));
-    if (!comment) parts.push(source.slice(start, end));
-    done = open.lastIndex = end;
-  }
-  parts.push(spaces(source.slice(done)));
-  return parts.join('');
-}
-
-/**
- * `code`: `source` with comments replaced by spaces.
- * `skeleton`: the same, with string contents also replaced (quotes kept).
- * Line breaks are kept, so positions match `source` in both.
- */
-function blank(source: string): { code: string; skeleton: string } {
-  const code: string[] = [];
-  const skeleton: string[] = [];
-  let i = 0;
-  while (i < source.length) {
-    const char = source[i]!;
-    let end = i + 1;
-    if (char === '/' && (source[i + 1] === '/' || source[i + 1] === '*')) {
-      const block = source[i + 1] === '*';
-      end = block ? source.indexOf('*/', i + 2) : source.indexOf('\n', i);
-      end = end === -1 ? source.length : block ? end + 2 : end;
-      const blanked = spaces(source.slice(i, end));
-      code.push(blanked);
-      skeleton.push(blanked);
-    } else if (char === "'" || char === '"' || char === '`') {
-      end = stringEnd(source, i);
-      const literal = source.slice(i, end);
-      code.push(literal);
-      skeleton.push(char + spaces(literal.slice(1)));
-    } else {
-      code.push(char);
-      skeleton.push(char);
-    }
-    i = end;
-  }
-  return { code: code.join(''), skeleton: skeleton.join('') };
-}
-
-/** Index just past the string literal starting at `start`. A quoted string can't span lines. */
-function stringEnd(source: string, start: number): number {
-  const quote = source[start];
-  for (let i = start + 1; i < source.length; i++) {
-    const char = source[i];
-    if (char === '\\') i++;
-    else if (char === quote) return i + 1;
-    else if (char === '\n' && quote !== '`') return i;
-  }
-  return source.length;
 }
