@@ -21,8 +21,10 @@ export interface CheckResult {
   missing: MissingWorker[];
 }
 
-const SOURCE_FILE = /\.[mc]?[jt]sx?$/;
+const SOURCE_FILE = /\.(?:[mc]?[jt]sx?|vue|svelte)$/;
 const DECLARATION_FILE = /\.d\.[mc]?ts$/;
+/** Files whose code is in <script> blocks, the rest being markup. */
+const COMPONENT_FILE = /\.(?:vue|svelte)$/;
 
 /**
  * A literal worker URL in one of the forms bundlers detect. Group 1 is the
@@ -56,7 +58,8 @@ function sourceFiles(path: string): string[] {
 }
 
 function checkFile(file: string, result: CheckResult): void {
-  const { code, skeleton } = blank(readFileSync(file, 'utf8'));
+  const source = readFileSync(file, 'utf8');
+  const { code, skeleton } = blank(COMPONENT_FILE.test(file) ? scriptBlocks(source) : source);
   const base = pathToFileURL(file);
   for (const match of code.matchAll(WORKER_URL)) {
     // Starts inside a string: it's text (an example, generated code), not a call.
@@ -86,6 +89,30 @@ function position(text: string, index: number): { line: number; column: number }
 }
 
 const spaces = (text: string) => text.replace(/[^\n]/g, ' ');
+
+/**
+ * A .vue / .svelte file with everything outside its <script> blocks replaced by
+ * spaces, so markup (`src/*.ts`, `don't`) isn't read as JS. Blocks inside
+ * <!-- --> stay blank. Line breaks are kept, so positions match `source`.
+ */
+function scriptBlocks(source: string): string {
+  const parts: string[] = [];
+  // Attribute values may contain `>`: <script setup lang="ts" generic="T extends Foo<Bar>">
+  const open = /<!--|<script\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+  let done = 0; // source[0, done) is in `parts`
+  for (let match = open.exec(source); match; match = open.exec(source)) {
+    const comment = match[0] === '<!--';
+    const start = match.index + match[0].length;
+    const close = comment ? /-->/g : /<\/script/gi;
+    close.lastIndex = start;
+    const end = close.exec(source)?.index ?? source.length;
+    parts.push(spaces(source.slice(done, comment ? end : start)));
+    if (!comment) parts.push(source.slice(start, end));
+    done = open.lastIndex = end;
+  }
+  parts.push(spaces(source.slice(done)));
+  return parts.join('');
+}
 
 /**
  * `code`: `source` with comments replaced by spaces.

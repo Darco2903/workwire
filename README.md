@@ -106,6 +106,7 @@ worker file is missing.
   `resolveWorkerUrl(...)`. Paths built at runtime (a variable, `` `./${name}.ts` ``) and root-relative paths
   (`/assets/x.js`) aren't checked.
 - A `.ts` path is also satisfied by its compiled `.js` file, and the other way around, like `createWorker` does.
+- It scans `.js`/`.ts` files (`.mjs`, `.tsx`, ...) and the `<script>` blocks of `.vue` and `.svelte` files.
 - With no arguments it scans the current directory. `node_modules`, dot-directories, comments and code inside
   strings are skipped.
 

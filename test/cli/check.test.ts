@@ -139,6 +139,36 @@ describe('workwire check', () => {
     expect(code).toBe(1);
   });
 
+  it('checks the <script> blocks of .vue and .svelte files, not their markup', () => {
+    const dir = project({
+      'src/App.vue': [
+        '<template>',
+        "  <p>Don't match src/*.ts here</p>",
+        "  <!-- <script>new Worker(new URL('./commented.ts', import.meta.url))</script> -->",
+        '</template>',
+        '',
+        '<script setup lang="ts" generic="T extends Record<string, number>">',
+        'const workerFactory = () => new Worker(new URL("./missing.worker.ts", import.meta.url), { type: "module" });',
+        '</script>',
+      ].join('\n'),
+      'src/Counter.svelte': [
+        '<script lang="ts">',
+        "  const worker = new Worker(new URL('./count.worker.ts', import.meta.url), { type: 'module' });",
+        '</script>',
+        '',
+        "<p>new Worker(new URL('./in-markup.ts', import.meta.url))</p>",
+      ].join('\n'),
+      'src/count.worker.ts': '',
+    });
+    const { code, stderr } = run(dir, 'check');
+    expect(stderr.split('\n')).toEqual([
+      'src/App.vue:7:48  worker file not found: ./missing.worker.ts (also tried ./missing.worker.js)',
+      'workwire check: 1 of 2 worker paths not found',
+      '',
+    ]);
+    expect(code).toBe(1);
+  });
+
   it('only checks literal relative paths, without their query or hash', () => {
     const dir = project({
       'main.ts': [

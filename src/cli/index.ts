@@ -10,6 +10,7 @@ Checks that every literal worker URL, written as
 (or SharedWorker, createWorker, resolveWorkerUrl), points to a file that exists.
 A .ts path also accepts its compiled .js file, and the other way around.
 
+Scans .js/.ts files and the <script> blocks of .vue and .svelte files.
 Paths default to the current directory. node_modules and dot-directories are skipped.
 Exits with 1 if a worker file is missing, 2 on usage errors.`;
 
